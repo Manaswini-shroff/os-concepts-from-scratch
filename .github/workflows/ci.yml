@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  # ================================================================
+  #  Build and test C code
+  # ================================================================
+  c-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build demos
+        run: make all
+
+      - name: Run thread pool tests
+        run: |
+          gcc -Wall -Wextra -std=c11 -pthread -o test_thread_pool \
+              tests/test_thread_pool.c \
+              src/thread_pool/thread_pool.c \
+              src/thread_pool/work_queue.c
+          ./test_thread_pool
+
+      - name: Run allocator tests
+        run: |
+          gcc -Wall -Wextra -std=c11 -o test_allocator \
+              tests/test_allocator.c \
+              src/memory_allocator/allocator.c
+          ./test_allocator
+
+  # ================================================================
+  #  Python tests and linting
+  # ================================================================
+  python-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest rich flake8
+
+      - name: Lint with flake8
+        run: |
+          # Stop on syntax errors or undefined names
+          flake8 src/ tests/ --count --select=E9,F63,F7,F82 --show-source --statistics
+          # Warnings (non-blocking)
+          flake8 src/ tests/ --count --exit-zero --max-complexity=15 --max-line-length=120 --statistics
+
+      - name: Run Python tests
+        run: |
+          python -m pytest tests/test_scheduler.py tests/test_filesystem.py -v
